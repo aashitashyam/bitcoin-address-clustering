@@ -39,8 +39,9 @@ and write full results to `clusters.json`.
    (a valid transaction requires all its inputs to be jointly authorized).
 2. **Change-Address Heuristic (H2)** — in a simple 2-output payment
    transaction, the change output is identified using two independent
-   signals (script-type match with the inputs, and "if address has
-   never been used before"). The tool only accepts a confident,
+   signals (script-type match with the inputs, and "this output's
+   address appears in no other transaction", checked as of the crawl,
+   not as of the transaction). The tool only accepts a confident,
    non-contradictory answer — ties abstain rather than guess.
 3. **CoinJoin exclusion** — transactions with many equally-valued outputs
    (signature of Wasabi/Whirlpool/JoinMarket-style mixing) are
@@ -104,9 +105,10 @@ python visualize_clusters.py clusters.json --focus-address 1BoatSLRHtKNngkdXEeob
 ```
 --max-addresses N          stop after visiting N distinct addresses (default 300)
 --max-tx-per-address N     cap transactions fetched per address (default 50)
---max-inputs-for-h1 N      skip H1 on transactions with more than N inputs —
-                            guards against "super-clusters" from batched
-                            exchange withdrawals (default 50)
+--max-inputs-for-h1 N      skip H1 on transactions with more than N inputs.
+                            These are usually one service sweeping many
+                            deposits; merging them is valid but can pull a
+                            whole exchange into a small crawl (default 50)
 --no-change-heuristic      disable H2 entirely
 --no-reuse-check           disable the extra API call H2 makes per candidate
                             (faster, slightly less accurate)
@@ -121,15 +123,27 @@ python visualize_clusters.py clusters.json --focus-address 1BoatSLRHtKNngkdXEeob
 
 ## Known limitations (please read)
 
-- **Heuristics are probabilistic, not proof.** H1 can false-positive on
-  batched exchange payouts (many customers' withdrawals in one tx look
-  like "one entity"); H2 can miss change on non-standard wallets.
+- **Heuristics are probabilistic, not proof.** H1 is wrong whenever the
+  inputs of one transaction have different owners: CoinJoin (excluded
+  here when detected), PayJoin (not detectable from the transaction
+  alone) and other collaborative transactions. For custodial services H1
+  finds the service, not its customers: an exchange's deposit addresses
+  cluster together because the exchange holds the keys. H2 can miss
+  change on non-standard wallets.
+- **The "no other transaction" check looks at today's chain.** A change
+  address that was reused later no longer looks fresh, so H2 abstains on
+  it; a payment address that was only ever used once looks as fresh as
+  the change, so H2 abstains there too. Both make H2 miss merges rather
+  than make wrong ones.
 - **H2 only looks at simple 2-output transactions.** More complex shapes
   are intentionally skipped rather than guessed at.
-- **Large services will still create big clusters** even with the
-  `--max-inputs-for-h1` guard, because that's a real, correct consequence
-  of the heuristic, not a bug — an exchange's hot wallet genuinely does
-  co-sign many inputs in one transaction.
+- **`--max-inputs-for-h1` trades recall for a readable crawl.** A
+  transaction with many inputs is usually one owner consolidating, which
+  is exactly where H1 is most reliable. The cap skips those merges only
+  so that touching one exchange sweep does not swallow a small crawl.
+  Raise it (or set it very high) when you want complete clusters. Large
+  services will still form big clusters through their smaller
+  transactions; that is a correct consequence of the heuristic.
 - **This is a research/educational tool**, not a forensic-grade product
   like BlockSci or GraphSense - can be used to *explore* and learn how
   clustering heuristics behave. Sanity-check any result before

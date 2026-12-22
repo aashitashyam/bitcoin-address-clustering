@@ -26,8 +26,10 @@ well-established heuristics from the blockchain-analysis literature:
             address type and only one output matches it, that output is
             probably change.
         (b) One-time-address / no-reuse: change addresses are freshly
-            generated and, at the time of the transaction, should not
-            have been seen anywhere on the chain before (tx_count == 1).
+            generated, so the change output's address usually appears in
+            no other transaction. This is checked against the chain as it
+            is at crawl time (tx_count == 1), not as it was at the time
+            of the transaction, so later reuse hides the signal.
       Reference: Androulaki et al. (2013); Meiklejohn et al. (2013).
 
 Important correctness safeguard — CoinJoin exclusion:
@@ -63,15 +65,17 @@ Output:
     A human-readable summary is also printed to stdout.
 
 Limitations (please read):
-  - Heuristics are probabilistic, not proof. Both can produce false
-    positives (e.g. batched exchange withdrawals look like H1 merges
-    even though many distinct customers are involved) and false
-    negatives (e.g. wallets that avoid change, or use PayJoin/CoinJoin).
+  - Heuristics are probabilistic, not proof. H1 is wrong when the inputs
+    of one transaction have different owners (CoinJoin, PayJoin and other
+    collaborative transactions); for custodial services it identifies the
+    service, not its customers. H2 misses change on wallets that avoid
+    it or reuse addresses.
   - The change heuristic only fires on simple 2-output transactions and
     intentionally declines to guess when signals conflict.
-  - --max-inputs-for-h1 guards against "super-cluster" explosions from
-    large batched transactions (common with exchanges); tune it down if
-    seed addresses touch high-volume services.
+  - --max-inputs-for-h1 skips H1 on transactions with many inputs. Those
+    are usually one service consolidating deposits, where H1 is valid;
+    the cap only stops one such sweep from swallowing a small crawl.
+    Raise it for complete clusters, lower it if seeds touch exchanges.
   - This is a research/educational tool, not a forensic-grade product.
 """
 
@@ -399,7 +403,7 @@ def detect_change_output(tx: Tx, source: ChainDataSource,
         elif b_matches and not a_matches:
             type_signal = out_b.address
 
-    # Signal (b): address has never been used before this transaction.
+    # Signal (b): address appears in no other transaction (as of crawl time).
     reuse_signal: Optional[str] = None
     if use_network_reuse_check:
         a_count = source.get_address_tx_count(out_a.address)
@@ -424,7 +428,7 @@ def detect_change_output(tx: Tx, source: ChainDataSource,
 class CrawlConfig:
     max_addresses: int = 300
     max_tx_per_address: int = 50
-    max_inputs_for_h1: int = 50       # skip H1 on very large (likely batched/exchange) txs
+    max_inputs_for_h1: int = 50       # skip H1 on many-input txs (service sweeps) to keep small crawls readable
     coinjoin_min_participants: int = 3
     use_change_heuristic: bool = True
     use_network_reuse_check: bool = True
@@ -546,7 +550,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="max transactions fetched per address (pagination cap)")
     p.add_argument("--max-inputs-for-h1", type=int, default=50,
                     help="skip Heuristic 1 on transactions with more inputs than this "
-                        "(guards against exchange/batch-payout super-clusters)")
+                        "(large consolidations; keeps one exchange sweep from swallowing a small crawl)")
     p.add_argument("--no-change-heuristic", action="store_true",
                     help="disable Heuristic 2 (change-address detection)")
     p.add_argument("--no-reuse-check", action="store_true",
