@@ -1,5 +1,7 @@
 # Bitcoin Address Clustering
 
+![tests](https://github.com/aashitashyam/bitcoin-address-clustering/actions/workflows/tests.yml/badge.svg)
+
 A self-contained, tested Python tool for clustering Bitcoin addresses that
 likely belong to the same entity, using the two standard heuristics from
 the academic literature. No local Bitcoin node required. It pulls live
